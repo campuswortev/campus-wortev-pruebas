@@ -129,7 +129,8 @@
           Object.keys(ROLES).map(function (k) { return '<option value="' + k + '"' + (k === p.rol ? " selected" : "") + ">" + ROLES[k] + "</option>"; }).join("") + "</select></td><td>" + (p.id === USER.uid ? "" : (p.rol === "bloqueado" ? '<button data-rst="' + esc(p.id) + '" style="font:inherit;padding:4px 8px;border:1px solid var(--bd,#E6D8C7);background:#fff;border-radius:6px;cursor:pointer;margin-right:4px">Restablecer</button>' : '<button data-rev="' + esc(p.id) + '" data-n="' + esc(p.nombre || p.email) + '" style="font:inherit;padding:4px 8px;border:1px solid #B3261E;color:#B3261E;background:#fff;border-radius:6px;cursor:pointer;margin-right:4px">Revocar acceso</button>') + '<button data-del="' + esc(p.id) + '" data-n="' + esc(p.nombre || p.email) + '" style="font:inherit;padding:4px 8px;border:1px solid #B3261E;color:#B3261E;background:#fff;border-radius:6px;cursor:pointer">Quitar</button>') + "</td></tr>";
       }).join("") + '</tbody></table></div><p id="cwm" style="font-size:13px;min-height:18px;margin:8px 0"></p>' +
       '<hr style="border:0;border-top:1px solid var(--bd,#E6D8C7);margin:12px 0"><h4 style="margin:0 0 6px">Respaldo</h4><p style="font-size:13px;color:var(--mu,#5C6770);margin:0 0 6px">Descarga un archivo con todos los datos (miembros, empresas, saldos, reservas, cotizaciones, staff y configuración). Hazlo con regularidad y guárdalo en un lugar privado.</p>' +
-      '<button id="cwbk" style="' + btn + '">Descargar respaldo completo (JSON)</button>', true);
+      '<button id="cwbk" style="' + btn + '">Descargar respaldo completo (JSON)</button>' +
+      (window.CW_MODO_PRUEBAS ? '<hr style="border:0;border-top:1px solid #B3261E;margin:12px 0"><h4 style="margin:0 0 6px;color:#B3261E">Ambiente de pruebas: restaurar respaldo</h4><p style="font-size:13px;color:var(--mu,#5C6770);margin:0 0 6px">Elige un archivo de respaldo (JSON) descargado de la app real. Sus datos se copian aquí y reemplazan los registros con el mismo id. No se copian las cuentas ni los permisos.</p><input type="file" id="cwrf" accept=".json,application/json" style="font:inherit;width:100%"><button id="cwrs" style="' + btn + '">Restaurar en este ambiente de pruebas</button>' : ''), true);
     var m = o.querySelector("#cwm");
     o.querySelector("#cwx").onclick = hide;
     o.querySelectorAll("select[data-id]").forEach(function (s) {
@@ -167,6 +168,27 @@
         } catch (e) { m.style.color = "#B3261E"; m.textContent = errTxt(e); }
       };
     });
+    if (window.CW_MODO_PRUEBAS && o.querySelector("#cwrs")) {
+      o.querySelector("#cwrs").onclick = async function () {
+        var f = o.querySelector("#cwrf").files[0];
+        if (!f) { m.style.color = "#B3261E"; m.textContent = "Elige primero el archivo de respaldo."; return; }
+        if (!confirm("Se copiarán los datos del respaldo a ESTE ambiente de pruebas (" + (window.CW_FIREBASE && window.CW_FIREBASE.projectId) + "). ¿Continuar?")) return;
+        try {
+          var j = JSON.parse(await f.text()), cols = j.colecciones || {}, n = 0, ops = [];
+          Object.keys(cols).forEach(function (c) {
+            if (COLS.indexOf(c) < 0) return;
+            cols[c].forEach(function (d) { if (c === "config" && d.id === "admins") return; ops.push([c, d.id, d.data]); });
+          });
+          for (var i = 0; i < ops.length; i += 400) {
+            var bt = fs.batch();
+            ops.slice(i, i + 400).forEach(function (x) { bt.set(fs.collection(x[0]).doc(x[1]), x[2]); });
+            await bt.commit(); n += Math.min(400, ops.length - i);
+            m.style.color = "#2A5135"; m.textContent = "Restaurando… " + n + " de " + ops.length;
+          }
+          m.style.color = "#2A5135"; m.textContent = "Listo: " + ops.length + " registros restaurados. Recarga la página.";
+        } catch (e) { m.style.color = "#B3261E"; m.textContent = "No se pudo restaurar: " + errTxt(e); }
+      };
+    }
     o.querySelector("#cwbk").onclick = async function () {
       try {
         var out = { exportado: new Date().toISOString(), colecciones: {} };
